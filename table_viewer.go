@@ -872,7 +872,7 @@ func executeWebSearch(req WebSearchRequest) {
 
 	if req.Type == "db" {
 		// Busca Rápida no Banco
-		matches := searchFilenamesInDB(terms, req.PosFilter, req.NegFilter, matchingMode)
+		matches := searchInDB(terms, req.PosFilter, req.NegFilter, matchingMode, targetType)
 		if targetType == TargetDirectories {
 			matches = convertToUniqueDirectoryMatches(matches)
 		}

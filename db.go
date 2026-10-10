@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -51,6 +52,11 @@ func initDB() error {
 
 // searchFilenamesInDB realiza busca apenas pelos nomes no banco de dados com suporte a filtros positivos e negativos e modo amplo/exato
 func searchFilenamesInDB(terms []string, posFilter []string, negFilter []string, mode string) []Match {
+	return searchInDB(terms, posFilter, negFilter, mode, TargetFiles)
+}
+
+// searchInDB realiza busca no banco suportando alvo de arquivos ou diretorios com otimizacao
+func searchInDB(terms []string, posFilter []string, negFilter []string, mode string, targetType TargetType) []Match {
 	if db == nil {
 		return nil
 	}
@@ -63,6 +69,8 @@ func searchFilenamesInDB(terms []string, posFilter []string, negFilter []string,
 	normNegFilter := NormalizeTerms(negFilter, mode)
 
 	var matches []Match
+	seenDirs := make(map[string]bool)
+
 	_ = db.View(func(tx *bbolt.Tx) error {
 		b := tx.Bucket([]byte("Files"))
 		if b == nil {
@@ -71,6 +79,14 @@ func searchFilenamesInDB(terms []string, posFilter []string, negFilter []string,
 
 		return b.ForEach(func(k, v []byte) error {
 			path := string(k)
+
+			if targetType == TargetDirectories {
+				dir := filepath.Dir(path)
+				if seenDirs[dir] {
+					return nil // Otimizacao: ignora outros arquivos na mesma pasta ja encontrada
+				}
+			}
+
 			normPath := NormalizeText(path, mode)
 
 			// Verifica Filtro Negativo
@@ -106,12 +122,24 @@ func searchFilenamesInDB(terms []string, posFilter []string, negFilter []string,
 							modTime = t
 						}
 					}
-					matches = append(matches, Match{
-						Path:    path,
-						Kind:    "nome (banco)",
-						Size:    size,
-						ModTime: modTime,
-					})
+
+					if targetType == TargetDirectories {
+						dir := filepath.Dir(path)
+						seenDirs[dir] = true
+						matches = append(matches, Match{
+							Path:    dir,
+							Kind:    "diretorio (banco)",
+							Size:    size,
+							ModTime: modTime,
+						})
+					} else {
+						matches = append(matches, Match{
+							Path:    path,
+							Kind:    "nome (banco)",
+							Size:    size,
+							ModTime: modTime,
+						})
+					}
 					break
 				}
 			}

@@ -566,6 +566,8 @@ func realizarResetBenchmarks(reader *bufio.Reader) {
 }
 
 func realizarBusca(reader *bufio.Reader) bool {
+	targetType := promptTargetType(reader)
+
 	baseDir := prompt(reader, "\n"+Bold+"Informe o caminho da pasta para buscar: "+Reset)
 	baseDir = strings.TrimSpace(baseDir)
 	if baseDir == "" {
@@ -579,11 +581,10 @@ func realizarBusca(reader *bufio.Reader) bool {
 		return false
 	}
 
-	mode := promptMode(reader)
+	mode := promptMode(reader, targetType)
 	terms := promptTerms(reader)
 	posFilter := promptPositiveFilter(reader)
 	negFilter := promptNegativeFilter(reader)
-	targetType := promptTargetType(reader)
 	if len(terms) == 0 {
 		fmt.Println(Red + "Nenhum termo de busca valido foi informado." + Reset)
 		return false
@@ -630,10 +631,10 @@ func realizarBusca(reader *bufio.Reader) bool {
 }
 
 func realizarBuscaRapida(reader *bufio.Reader) bool {
+	targetType := promptTargetType(reader)
 	terms := promptTerms(reader)
 	posFilter := promptPositiveFilter(reader)
 	negFilter := promptNegativeFilter(reader)
-	targetType := promptTargetType(reader)
 	if len(terms) == 0 {
 		fmt.Println(Red + "Nenhum termo informado." + Reset)
 		return false
@@ -645,7 +646,7 @@ func realizarBuscaRapida(reader *bufio.Reader) bool {
 
 	fmt.Println(Bold + ThemeYellow + "Buscando no banco de dados..." + Reset)
 	start := time.Now()
-	matches := searchFilenamesInDB(terms, posFilter, negFilter, matchingMode)
+	matches := searchInDB(terms, posFilter, negFilter, matchingMode, targetType)
 
 	if targetType == TargetDirectories {
 		matches = convertToUniqueDirectoryMatches(matches)
@@ -1030,10 +1031,11 @@ func postSearchMenu(reader *bufio.Reader, reportPath string, matches []Match) bo
 		fmt.Printf("  "+ThemeYellow+"2"+Reset+" - Abrir tabela interativa (GUI / Navegador)\n")
 		fmt.Printf("  "+ThemeYellow+"3"+Reset+" - Abrir pastas dos resultados passo a passo\n")
 		fmt.Printf("  "+ThemeYellow+"4"+Reset+" - Ver resultados no terminal\n")
-		fmt.Printf("  "+ThemeYellow+"5"+Reset+" - Voltar ao menu principal\n")
-		fmt.Printf("  "+ThemeYellow+"6"+Reset+" - Sair\n")
+		fmt.Printf("  "+ThemeYellow+"5"+Reset+" - Fazer uma nova busca\n")
+		fmt.Printf("  "+ThemeYellow+"6"+Reset+" - Voltar ao menu principal\n")
+		fmt.Printf("  "+ThemeYellow+"7"+Reset+" - Sair\n")
 
-		switch prompt(reader, Bold+"Escolha uma opcao (1/2/3/4/5/6): "+Reset) {
+		switch prompt(reader, Bold+"Escolha uma opcao (1/2/3/4/5/6/7): "+Reset) {
 		case "1":
 			openFile(reportPath)
 		case "2":
@@ -1046,9 +1048,40 @@ func postSearchMenu(reader *bufio.Reader, reportPath string, matches []Match) bo
 		case "4":
 			exibirResultadosTerminal(reader, matches)
 		case "5":
-			return true
+			quitApp, executed := promptFazerBusca(reader)
+			if executed {
+				if quitApp {
+					return false
+				}
+				return true
+			}
 		case "6":
+			return true
+		case "7":
 			return false
+		default:
+			fmt.Println(Red + "Opcao invalida." + Reset)
+		}
+	}
+}
+
+func promptFazerBusca(reader *bufio.Reader) (quitApp bool, handled bool) {
+	for {
+		fmt.Println()
+		fmt.Println(Bold + "Escolha o tipo de busca:" + Reset)
+		fmt.Printf("  "+ThemeYellow+"1"+Reset+" - Busca Rapida (%sBanco de Dados%s - Somente Nomes)\n", Bold, Reset)
+		fmt.Printf("  "+ThemeYellow+"2"+Reset+" - Buscar (%sDisco%s - Nome e Conteudo)\n", Bold, Reset)
+		fmt.Printf("  "+ThemeYellow+"3"+Reset+" - Voltar\n")
+
+		switch prompt(reader, Bold+"Escolha uma opcao (1/2/3): "+Reset) {
+		case "1":
+			quit := realizarBuscaRapida(reader)
+			return quit, true
+		case "2":
+			quit := realizarBusca(reader)
+			return quit, true
+		case "3":
+			return false, false
 		default:
 			fmt.Println(Red + "Opcao invalida." + Reset)
 		}
@@ -1113,24 +1146,42 @@ func prompt(reader *bufio.Reader, label string) string {
 	return strings.TrimSpace(text)
 }
 
-func promptMode(reader *bufio.Reader) SearchMode {
+func promptMode(reader *bufio.Reader, targetType TargetType) SearchMode {
 	for {
 		fmt.Println()
 		fmt.Println(Bold + "Tipo de busca:" + Reset)
-		fmt.Println("  1 - Nome do arquivo")
+		if targetType == TargetDirectories {
+			fmt.Println("  1 - Nome (pastas e arquivos) [padrao]")
+			fmt.Println("  2 - Conteudo dos arquivos dentro das pastas")
+			fmt.Println("  3 - Ambas as opcoes (nome e conteudo)")
+
+			ans := prompt(reader, Bold+"Escolha uma opcao (1/2/3 ou Enter para padrao [1]): "+Reset)
+			ans = strings.TrimSpace(ans)
+			if ans == "" || ans == "1" {
+				return ModeName
+			} else if ans == "2" {
+				return ModeContent
+			} else if ans == "3" {
+				return ModeBoth
+			}
+			fmt.Println(Red + "Opcao invalida." + Reset)
+			continue
+		}
+
+		fmt.Println("  1 - Nome do arquivo [padrao]")
 		fmt.Println("  2 - Conteudo do arquivo")
 		fmt.Println("  3 - Ambas as opcoes")
 
-		switch prompt(reader, Bold+"Escolha uma opcao (1/2/3): "+Reset) {
-		case "1":
+		ans := prompt(reader, Bold+"Escolha uma opcao (1/2/3 ou Enter para padrao [1]): "+Reset)
+		ans = strings.TrimSpace(ans)
+		if ans == "" || ans == "1" {
 			return ModeName
-		case "2":
+		} else if ans == "2" {
 			return ModeContent
-		case "3":
+		} else if ans == "3" {
 			return ModeBoth
-		default:
-			fmt.Println(Red + "Opcao invalida." + Reset)
 		}
+		fmt.Println(Red + "Opcao invalida." + Reset)
 	}
 }
 
@@ -1191,7 +1242,7 @@ func promptTargetType(reader *bufio.Reader) TargetType {
 	fmt.Println()
 	fmt.Println(Bold + "Buscar por:" + Reset)
 	fmt.Println("  1 - Arquivos [padrao]")
-	fmt.Println("  2 - Apenas diretorios (pastas unicas)")
+	fmt.Println("  2 - Apenas diretorios (pastas)")
 
 	ans := prompt(reader, Bold+"Escolha uma opcao (1/2 ou Enter para padrao [1]): "+Reset)
 	ans = strings.TrimSpace(ans)
@@ -1608,7 +1659,7 @@ func runSearch(config SearchConfig) (SearchResult, error) {
 	var collector sync.WaitGroup
 	var matches []Match
 	var matchMu sync.Mutex
-	var liveDirSeen sync.Map
+	var matchedDirs sync.Map
 
 	collector.Add(1)
 	go func() {
@@ -1627,36 +1678,7 @@ func runSearch(config SearchConfig) (SearchResult, error) {
 			matches = append(matches, batch...)
 			matchMu.Unlock()
 
-			if config.TargetType == TargetDirectories {
-				var dirBatch []Match
-				for _, m := range batch {
-					dir := filepath.Dir(m.Path)
-					if _, loaded := liveDirSeen.LoadOrStore(dir, true); !loaded {
-						var size int64
-						var modTime time.Time
-						if info, err := os.Stat(dir); err == nil {
-							size = info.Size()
-							modTime = info.ModTime()
-						} else {
-							size = m.Size
-							modTime = m.ModTime
-						}
-						dirBatch = append(dirBatch, Match{
-							Path:    dir,
-							Kind:    "diretorio",
-							Line:    0,
-							Text:    "",
-							Size:    size,
-							ModTime: modTime,
-						})
-					}
-				}
-				if len(dirBatch) > 0 {
-					showFound(dirBatch, config.Terms, config.MatchingMode)
-				}
-			} else {
-				showFound(batch, config.Terms, config.MatchingMode)
-			}
+			showFound(batch, config.Terms, config.MatchingMode)
 		}
 	}()
 
@@ -1677,6 +1699,15 @@ func runSearch(config SearchConfig) (SearchResult, error) {
 							LogRecover(r)
 						}
 					}()
+
+					// Se o alvo for pastas, ignora arquivo se a pasta pai ja casou na busca
+					if config.TargetType == TargetDirectories {
+						parentDir := filepath.Dir(p)
+						if _, already := matchedDirs.Load(parentDir); already {
+							return
+						}
+					}
+
 					fileMatches, err := processFile(p, config.Mode, config.normTerms, config.MatchingMode, searchIndexChan)
 					if err != nil {
 						LogError(fmt.Sprintf("Falha ao processar arquivo %s", p), err)
@@ -1688,7 +1719,28 @@ func runSearch(config SearchConfig) (SearchResult, error) {
 						return
 					}
 					if len(fileMatches) > 0 {
-						results <- fileMatches
+						if config.TargetType == TargetDirectories {
+							parentDir := filepath.Dir(p)
+							if _, loaded := matchedDirs.LoadOrStore(parentDir, true); !loaded {
+								var size int64
+								var modTime time.Time
+								if info, err := os.Stat(parentDir); err == nil {
+									size = info.Size()
+									modTime = info.ModTime()
+								}
+								dirMatch := Match{
+									Path:    parentDir,
+									Kind:    "diretorio",
+									Line:    0,
+									Text:    "",
+									Size:    size,
+									ModTime: modTime,
+								}
+								results <- []Match{dirMatch}
+							}
+						} else {
+							results <- fileMatches
+						}
 					}
 				}(path)
 			}
@@ -1704,9 +1756,54 @@ func runSearch(config SearchConfig) (SearchResult, error) {
 			fmt.Printf("\n%sIgnorando caminho com erro: %s (%v)%s\n", Red, path, walkErr, Reset)
 			return nil
 		}
+
+		normPath := NormalizeText(path, config.MatchingMode)
+		for _, neg := range config.normNegFilter {
+			if strings.Contains(normPath, neg) {
+				if d.IsDir() {
+					return filepath.SkipDir // Otimizacao: pula arvore inteira de pasta no filtro negativo
+				}
+				return nil
+			}
+		}
+
 		if d.IsDir() {
+			if path == config.BaseDir {
+				return nil
+			}
+			// Se o alvo for pastas e o modo incluir nome, verifica se o proprio diretorio casa com a busca
+			if config.TargetType == TargetDirectories && (config.Mode == ModeName || config.Mode == ModeBoth) {
+				if len(searchInFileName(path, config.normTerms, config.MatchingMode)) > 0 && shouldProcessFile(path, config) {
+					if _, loaded := matchedDirs.LoadOrStore(path, true); !loaded {
+						var size int64
+						var modTime time.Time
+						if info, err := d.Info(); err == nil {
+							size = info.Size()
+							modTime = info.ModTime()
+						}
+						dirMatch := Match{
+							Path:    path,
+							Kind:    "diretorio",
+							Line:    0,
+							Text:    "",
+							Size:    size,
+							ModTime: modTime,
+						}
+						results <- []Match{dirMatch}
+					}
+				}
+			}
 			return nil
 		}
+
+		// Se o alvo for pastas, ignora arquivos se a pasta pai ja casou na busca
+		if config.TargetType == TargetDirectories {
+			parentDir := filepath.Dir(path)
+			if _, already := matchedDirs.Load(parentDir); already {
+				return nil
+			}
+		}
+
 		if !shouldProcessFile(path, config) {
 			return nil
 		}
